@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PDF中央分割ツール</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<style>
+  :root {
+    --green: #10ac66;
+    --green-dark: #0d8f55;
+    --gray: #6b7280;
+    --border: #d1d5db;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+    margin: 0;
+    background: #fafafa;
+    color: #1f2937;
+  }
+  .container { max-width: 960px; margin: 0 auto; padding: 40px 20px 80px; }
+  h1 { text-align: center; font-size: 32px; margin-bottom: 8px; }
+  .subtitle { text-align: center; color: var(--gray); font-size: 16px; margin-bottom: 32px; }
+
+  /* アップロードエリア */
+  #dropzone {
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    padding: 60px 20px;
+    text-align: center;
+    background: #fff;
+    cursor: pointer;
+    transition: border-color .2s, background .2s;
+  }
+  #dropzone.dragover { border-color: var(--green); background: #ecfdf5; }
+  #dropzone p { margin: 8px 0 0; color: var(--gray); font-size: 14px; }
+  .upload-btn {
+    display: inline-block;
+    background: var(--green);
+    color: #fff;
+    font-size: 18px;
+    font-weight: bold;
+    padding: 14px 36px;
+    border-radius: 8px;
+    border: none;
+    cursor: pointer;
+  }
+  .upload-btn:hover { background: var(--green-dark); }
+  #fileInput { display: none; }
+  .privacy-note { text-align: center; color: var(--gray); font-size: 13px; margin-top: 16px; }
+
+  /* エディタ */
+  #editor { display: none; }
+  #fileName { text-align: center; color: var(--gray); margin-bottom: 16px; }
+  .direction-toggle { display: flex; justify-content: center; gap: 0; margin-bottom: 12px; }
+  .direction-toggle button {
+    padding: 8px 20px;
+    border: 1px solid var(--green);
+    background: #fff;
+    color: var(--green);
+    cursor: pointer;
+    font-size: 14px;
+  }
+  .direction-toggle button:first-child { border-radius: 6px 0 0 6px; }
+  .direction-toggle button:last-child { border-radius: 0 6px 6px 0; }
+  .direction-toggle button.active { background: var(--green); color: #fff; }
+  .hint { text-align: center; color: var(--gray); font-size: 14px; margin-bottom: 12px; }
+
+  /* プレビュー */
+  #previewWrap { position: relative; margin: 36px auto 0; width: fit-content; max-width: 100%; box-shadow: 0 2px 12px rgba(0,0,0,.15); }
+  #previewCanvas { display: block; max-width: 100%; height: auto; }
+  #splitLine {
+    position: absolute;
+    background: transparent;
+    z-index: 10;
+    touch-action: none;
+  }
+  #splitLine.v { top: 0; bottom: 0; width: 18px; margin-left: -9px; cursor: col-resize; }
+  #splitLine.h { left: 0; right: 0; height: 18px; margin-top: -9px; cursor: row-resize; }
+  #splitLine::after {
+    content: "";
+    position: absolute;
+    background: #00c9a7;
+  }
+  #splitLine.v::after { left: 8px; top: 0; bottom: 0; width: 2px; }
+  #splitLine.h::after { top: 8px; left: 0; right: 0; height: 2px; }
+  #fractionLabel {
+    position: absolute;
+    top: -28px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #00c9a7;
+    color: #fff;
+    font-size: 12px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  #splitLine.h #fractionLabel { top: 50%; left: -8px; transform: translate(-100%, -50%); }
+
+  .overlay-note { text-align: center; color: var(--gray); font-size: 13px; margin: 12px 0 24px; }
+
+  /* オプション */
+  .options { max-width: 520px; margin: 0 auto 28px; background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 20px 24px; }
+  .options label { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-size: 14px; }
+  .options input[type="text"] {
+    flex: 1;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 14px;
+  }
+  .options input[type="checkbox"] { accent-color: var(--green); width: 16px; height: 16px; }
+
+  /* 実行 */
+  .actions { text-align: center; }
+  #splitBtn {
+    background: var(--green);
+    color: #fff;
+    font-size: 18px;
+    font-weight: bold;
+    border: none;
+    border-radius: 8px;
+    padding: 14px 48px;
+    cursor: pointer;
+  }
+  #splitBtn:hover { background: var(--green-dark); }
+  #splitBtn:disabled { opacity: .5; cursor: default; }
+  #resetBtn {
+    margin-left: 12px;
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 24px;
+    font-size: 14px;
+    cursor: pointer;
+    color: var(--gray);
+  }
+  #status { text-align: center; margin-top: 16px; font-size: 14px; color: var(--gray); min-height: 20px; }
+  #status.error { color: #dc2626; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>PDF中央分割ツール</h1>
+  <p class="subtitle">見開きスキャンPDFを中央で分割して、1ページずつのPDFに変換します</p>
+
+  <div id="dropzone">
+    <button class="upload-btn" type="button">PDFファイルを選択</button>
+    <p>またはここにファイルをドラッグ＆ドロップ</p>
+    <input type="file" id="fileInput" accept="application/pdf,.pdf">
+  </div>
+  <p class="privacy-note">ファイルはブラウザ内だけで処理され、どこにもアップロードされません。</p>
+
+  <div id="editor">
+    <p id="fileName"></p>
+    <div class="direction-toggle">
+      <button id="dirV" class="active" type="button">縦に分割（左右）</button>
+      <button id="dirH" type="button">横に分割（上下）</button>
+    </div>
+    <p class="hint">全ページを重ねて表示しています。すべてのページに共通の分割線をドラッグで調整してください</p>
+
+    <div id="previewWrap">
+      <canvas id="previewCanvas"></canvas>
+      <div id="splitLine" class="v"><span id="fractionLabel">50%</span></div>
+    </div>
+
+    <p class="overlay-note" id="overlayNote"></p>
+
+    <div class="options">
+      <label>
+        除外するページ:
+        <input type="text" id="excludeInput" placeholder="例: 1,4-6（分割せずそのまま残す）">
+      </label>
+      <label>
+        <input type="checkbox" id="rtlCheck">
+        右から左に読む文書（右ページを先に出力）
+      </label>
+    </div>
+
+    <div class="actions">
+      <button id="splitBtn" type="button">分割してダウンロード</button>
+      <button id="resetBtn" type="button">別のファイルを選ぶ</button>
+    </div>
+    <p id="status"></p>
+  </div>
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+// ---------- 状態 ----------
+let srcBytes = null;        // 元PDFのバイト列
+let srcName = "";
+let pdfjsDoc = null;        // プレビュー用 pdf.js ドキュメント
+let fraction = 0.5;         // 分割位置（見た目の左/上からの割合）
+let direction = "vertical"; // "vertical" = 左右に分割, "horizontal" = 上下に分割
+
+// ---------- 分割処理（pdf-lib） ----------
+
+// "1,3-5" のようなページ指定をパースして Set にする
+function parseExclude(str, pageCount) {
+  const set = new Set();
+  for (const part of str.split(",")) {
+    const t = part.trim();
+    if (!t) continue;
+    const m = t.match(/^(\d+)\s*-\s*(\d+)$/);
+    if (m) {
+      const a = parseInt(m[1], 10), b = parseInt(m[2], 10);
+      for (let i = Math.min(a, b); i <= Math.max(a, b); i++) {
+        if (i >= 1 && i <= pageCount) set.add(i);
+      }
+    } else if (/^\d+$/.test(t)) {
+      const n = parseInt(t, 10);
+      if (n >= 1 && n <= pageCount) set.add(n);
+    } else {
+      throw new Error(`除外ページの指定が不正です: "${t}"`);
+    }
+  }
+  return set;
+}
+
+// ページの /Rotate を考慮して、見た目どおりの位置で
+// クロップ領域を2つ計算する。戻り値は [見た目で先の半分, 後の半分]
+function halfBoxes(box, rotation, dir, f) {
+  const { x, y, width: w, height: h } = box;
+  const rot = ((rotation % 360) + 360) % 360;
+  // 箱座標系での左右カット（fr = 左側の割合）
+  const cutX = (fr) => [
+    { x, y, width: w * fr, height: h },
+    { x: x + w * fr, y, width: w * (1 - fr), height: h },
+  ];
+  // 箱座標系での上下カット（fr = 上側の割合。PDFはy軸が上向き）
+  const cutY = (fr) => [
+    { x, y: y + h * (1 - fr), width: w, height: h * fr },
+    { x, y, width: w, height: h * (1 - fr) },
+  ];
+  if (dir === "vertical") {
+    // 見た目の左からの割合 f で左右に分割
+    switch (rot) {
+      case 0:   return cutX(f);
+      case 180: { const [l, r] = cutX(1 - f); return [r, l]; }
+      case 90:  { const [t, b] = cutY(1 - f); return [b, t]; } // 見た目の左 = 箱の下
+      case 270: return cutY(f);                                 // 見た目の左 = 箱の上
+    }
+  } else {
+    // 見た目の上からの割合 f で上下に分割
+    switch (rot) {
+      case 0:   return cutY(f);
+      case 180: { const [t, b] = cutY(1 - f); return [b, t]; }
+      case 90:  return cutX(f);                                 // 見た目の上 = 箱の左
+      case 270: { const [l, r] = cutX(1 - f); return [r, l]; }
+    }
+  }
+  return cutX(f);
+}
+
+async function buildSplitPdf(bytes, { fraction, direction, exclude, rtl }) {
+  const { PDFDocument } = PDFLib;
+  const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const out = await PDFDocument.create();
+  const n = src.getPageCount();
+
+  for (let i = 0; i < n; i++) {
+    if (exclude.has(i + 1)) {
+      const [p] = await out.copyPages(src, [i]);
+      out.addPage(p);
+      continue;
+    }
+    const [a] = await out.copyPages(src, [i]);
+    const [b] = await out.copyPages(src, [i]);
+    const box = a.getCropBox();
+    const rot = a.getRotation().angle;
+    let [first, second] = halfBoxes(box, rot, direction, fraction);
+    if (rtl) [first, second] = [second, first];
+
+    a.setMediaBox(first.x, first.y, first.width, first.height);
+    a.setCropBox(first.x, first.y, first.width, first.height);
+    b.setMediaBox(second.x, second.y, second.width, second.height);
+    b.setCropBox(second.x, second.y, second.width, second.height);
+    out.addPage(a);
+    out.addPage(b);
+  }
+  return out.save();
+}
+// テスト用に公開
+window.buildSplitPdf = buildSplitPdf;
+window.parseExclude = parseExclude;
+
+// ---------- UI ----------
+const dropzone = document.getElementById("dropzone");
+const fileInput = document.getElementById("fileInput");
+const editor = document.getElementById("editor");
+const canvas = document.getElementById("previewCanvas");
+const splitLine = document.getElementById("splitLine");
+const fractionLabel = document.getElementById("fractionLabel");
+const statusEl = document.getElementById("status");
+
+function setStatus(msg, isError = false) {
+  statusEl.textContent = msg;
+  statusEl.className = isError ? "error" : "";
+}
+
+async function loadFile(file) {
+  if (!file || !/\.pdf$/i.test(file.name)) {
+    setStatus("PDFファイルを選択してください。", true);
+    return;
+  }
+  try {
+    srcBytes = new Uint8Array(await file.arrayBuffer());
+    srcName = file.name;
+    // pdf.js は内部でバッファを持っていくことがあるためコピーを渡す
+    pdfjsDoc = await pdfjsLib.getDocument({ data: srcBytes.slice() }).promise;
+    fraction = 0.5;
+    document.getElementById("fileName").textContent = `選択中: ${srcName}（全 ${pdfjsDoc.numPages} ページ）`;
+    dropzone.style.display = "none";
+    editor.style.display = "block";
+    setStatus("");
+    await renderPreview();
+  } catch (e) {
+    console.error(e);
+    setStatus("PDFの読み込みに失敗しました: " + e.message, true);
+  }
+}
+
+// 全ページを乗算合成で1枚に重ねて描画する（Sejda方式）。
+// ページ数が多い場合は均等に間引いてサンプリングする。
+const MAX_OVERLAY_PAGES = 24;
+
+function samplePageNumbers(total) {
+  if (total <= MAX_OVERLAY_PAGES) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  const nums = [];
+  for (let i = 0; i < MAX_OVERLAY_PAGES; i++) {
+    nums.push(1 + Math.round(i * (total - 1) / (MAX_OVERLAY_PAGES - 1)));
+  }
+  return [...new Set(nums)];
+}
+
+async function renderPreview() {
+  // 非表示状態などで clientWidth が 0 になる場合に備えて下限を設ける
+  const containerWidth = Math.max(320, Math.min(900, (document.querySelector(".container").clientWidth || 900) - 40));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const pageNums = samplePageNumbers(pdfjsDoc.numPages);
+
+  // 1ページ目を基準にキャンバスサイズを決める（幅を揃えて重ねる）
+  const first = await pdfjsDoc.getPage(pageNums[0]);
+  const base = first.getViewport({ scale: 1 });
+  const cssScale = Math.min(containerWidth / base.width, 700 / base.height);
+  const canvasW = Math.round(base.width * cssScale * dpr);
+
+  const ctx = canvas.getContext("2d");
+  let canvasH = Math.round(base.height * cssScale * dpr);
+  canvas.width = canvasW;
+  canvas.height = canvasH;
+  canvas.style.width = canvasW / dpr + "px";
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  for (let i = 0; i < pageNums.length; i++) {
+    setStatus(`プレビュー生成中… ${i + 1} / ${pageNums.length}`);
+    const page = await pdfjsDoc.getPage(pageNums[i]);
+    const pv = page.getViewport({ scale: 1 });
+    // 各ページを「幅がキャンバス幅に一致する」よう拡縮して重ねる。
+    // 分割位置は各ページの幅に対する割合なので、この揃え方がロジックと一致する
+    const scale = canvasW / pv.width;
+    const viewport = page.getViewport({ scale });
+    const off = document.createElement("canvas");
+    off.width = Math.round(viewport.width);
+    off.height = Math.round(viewport.height);
+    // intent: "print" でrAF非依存にする（バックグラウンドタブでも描画が止まらない）
+    await page.render({ canvasContext: off.getContext("2d"), viewport, intent: "print" }).promise;
+
+    if (off.height > canvasH) {
+      // 高さが大きいページが出てきたらキャンバスを拡張（描画済み内容は保持）
+      const keep = document.createElement("canvas");
+      keep.width = canvas.width; keep.height = canvas.height;
+      keep.getContext("2d").drawImage(canvas, 0, 0);
+      canvasH = off.height;
+      canvas.height = canvasH;
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(keep, 0, 0);
+    }
+    ctx.globalCompositeOperation = "multiply";
+    ctx.globalAlpha = 0.85;
+    ctx.drawImage(off, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+  }
+  setStatus("");
+
+  const note = document.getElementById("overlayNote");
+  note.textContent = pageNums.length < pdfjsDoc.numPages
+    ? `全 ${pdfjsDoc.numPages} ページのうち ${pageNums.length} ページを均等に抽出して重ねています`
+    : `全 ${pdfjsDoc.numPages} ページを重ねて表示しています`;
+  updateLine();
+}
+
+function updateLine() {
+  splitLine.className = direction === "vertical" ? "v" : "h";
+  if (direction === "vertical") {
+    splitLine.style.left = fraction * 100 + "%";
+    splitLine.style.top = "";
+  } else {
+    splitLine.style.top = fraction * 100 + "%";
+    splitLine.style.left = "";
+  }
+  fractionLabel.textContent = Math.round(fraction * 100) + "%";
+}
+
+// ドラッグで分割線を動かす
+splitLine.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  splitLine.setPointerCapture(e.pointerId);
+  const wrap = document.getElementById("previewWrap");
+  const move = (ev) => {
+    const rect = wrap.getBoundingClientRect();
+    let f = direction === "vertical"
+      ? (ev.clientX - rect.left) / rect.width
+      : (ev.clientY - rect.top) / rect.height;
+    fraction = Math.min(0.95, Math.max(0.05, f));
+    updateLine();
+  };
+  const up = () => {
+    splitLine.removeEventListener("pointermove", move);
+    splitLine.removeEventListener("pointerup", up);
+  };
+  splitLine.addEventListener("pointermove", move);
+  splitLine.addEventListener("pointerup", up);
+});
+
+// ファイル選択・ドロップ
+dropzone.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", () => loadFile(fileInput.files[0]));
+dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
+dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+dropzone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropzone.classList.remove("dragover");
+  loadFile(e.dataTransfer.files[0]);
+});
+
+// 分割方向
+document.getElementById("dirV").addEventListener("click", () => {
+  direction = "vertical";
+  document.getElementById("dirV").classList.add("active");
+  document.getElementById("dirH").classList.remove("active");
+  fraction = 0.5;
+  updateLine();
+});
+document.getElementById("dirH").addEventListener("click", () => {
+  direction = "horizontal";
+  document.getElementById("dirH").classList.add("active");
+  document.getElementById("dirV").classList.remove("active");
+  fraction = 0.5;
+  updateLine();
+});
+
+// リセット
+document.getElementById("resetBtn").addEventListener("click", () => {
+  srcBytes = null;
+  pdfjsDoc = null;
+  fileInput.value = "";
+  editor.style.display = "none";
+  dropzone.style.display = "block";
+  setStatus("");
+});
+
+// ---------- 保存 ----------
+// claude.ai のアーティファクト内では直接ダウンロードが禁止されているため
+// downloads 機能を使う。それ以外（ローカルで開いた場合など）は通常のダウンロード。
+let downloadsApi = null;
+const inArtifact = !!(window.claude && typeof window.claude.use === "function");
+if (inArtifact) {
+  window.claude.use("downloads").then((d) => { downloadsApi = d; }).catch(() => {});
+}
+
+async function saveFile(filename, blob) {
+  if (inArtifact) {
+    if (!downloadsApi) {
+      setStatus("この表示環境では保存できません。ブラウザで開き直してください。", true);
+      return;
+    }
+    try {
+      await downloadsApi.save({ filename, data: blob });
+      setStatus("完了しました。");
+    } catch (e) {
+      const code = e && e.code;
+      if (code === "declined") setStatus("保存がキャンセルされました。もう一度押すと保存できます。");
+      else if (code === "rate_limited") setStatus("少し待ってからもう一度押してください。", true);
+      else if (code === "host_unavailable") setStatus("このアプリでは保存できません。ブラウザかPCで開いてください。", true);
+      else setStatus("保存に失敗しました: " + ((e && e.message) || code || e), true);
+    }
+    return;
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  setStatus("完了しました。ダウンロードが始まります。");
+}
+
+// 分割実行
+document.getElementById("splitBtn").addEventListener("click", async () => {
+  const btn = document.getElementById("splitBtn");
+  btn.disabled = true;
+  setStatus("処理中…");
+  try {
+    const exclude = parseExclude(document.getElementById("excludeInput").value, pdfjsDoc.numPages);
+    const rtl = document.getElementById("rtlCheck").checked;
+    const result = await buildSplitPdf(srcBytes, { fraction, direction, exclude, rtl });
+    const blob = new Blob([result], { type: "application/pdf" });
+    const filename = srcName.replace(/\.pdf$/i, "") + "_split.pdf";
+    await saveFile(filename, blob);
+  } catch (e) {
+    console.error(e);
+    setStatus("エラー: " + e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
