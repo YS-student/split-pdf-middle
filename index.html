@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PDF中央分割ツール</title>
+<title>PDFツール（中央分割・回転・結合）</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <style>
@@ -138,13 +138,82 @@
     cursor: pointer;
     color: var(--gray);
   }
+  /* タブ */
+  .tabs { display: flex; justify-content: center; gap: 8px; margin: 0 0 20px; flex-wrap: wrap; }
+  .tab {
+    padding: 10px 26px; font-size: 15px; border: 1px solid var(--border); background: #fff;
+    border-radius: 999px; cursor: pointer; color: var(--gray);
+  }
+  .tab.active { background: var(--green); border-color: var(--green); color: #fff; font-weight: bold; }
+  .dropzone {
+    border: 2px dashed var(--border); border-radius: 12px; padding: 60px 20px; text-align: center;
+    background: #fff; cursor: pointer; transition: border-color .2s, background .2s;
+  }
+  .dropzone.dragover { border-color: var(--green); background: #ecfdf5; }
+  .dropzone p { margin: 8px 0 0; color: var(--gray); font-size: 14px; }
+  .filename { text-align: center; color: var(--gray); margin-bottom: 16px; }
+  .small { font-size: 13px; color: var(--gray); margin: 8px 0 0; }
+  .center { text-align: center; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .sub-btn {
+    padding: 8px 16px; font-size: 14px; border: 1px solid var(--green); color: var(--green);
+    background: #fff; border-radius: 6px; cursor: pointer;
+  }
+  .sub-btn:hover { background: #ecfdf5; }
+  .sub-btn.ghost { border-color: var(--border); color: var(--gray); }
+  .main-btn {
+    background: var(--green); color: #fff; font-size: 18px; font-weight: bold; border: none;
+    border-radius: 8px; padding: 14px 48px; cursor: pointer;
+  }
+  .main-btn:hover { background: var(--green-dark); }
+  .main-btn:disabled { opacity: .5; cursor: default; }
+  .reset-btn {
+    margin-left: 12px; background: none; border: 1px solid var(--border); border-radius: 8px;
+    padding: 14px 24px; font-size: 14px; cursor: pointer; color: var(--gray);
+  }
+  .status { text-align: center; margin-top: 16px; font-size: 14px; color: var(--gray); min-height: 20px; }
+  .status.error { color: #dc2626; }
+  .thumb-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 14px; margin: 0 0 28px;
+  }
+  .thumb {
+    background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 8px; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 6px; user-select: none;
+  }
+  .thumb.changed { border-color: var(--green); box-shadow: 0 0 0 2px #a7f3d0; }
+  .thumb .frame { width: 112px; height: 112px; display: flex; align-items: center; justify-content: center; }
+  .thumb canvas { max-width: 112px; max-height: 112px; box-shadow: 0 1px 4px rgba(0,0,0,.2); transition: transform .2s; }
+  .thumb span { font-size: 12px; color: var(--gray); }
+  .file-list { max-width: 620px; margin: 0 auto 16px; padding: 0; list-style: none; counter-reset: n; }
+  .file-list li {
+    counter-increment: n; display: flex; align-items: center; gap: 10px; background: #fff;
+    border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; cursor: grab;
+  }
+  .file-list li::before { content: counter(n); font-weight: bold; color: var(--green); min-width: 1.5em; text-align: right; }
+  .file-list li.dragging { opacity: .4; }
+  .file-list li.over { border-color: var(--green); }
+  .file-list .fname { flex: 1; word-break: break-all; font-size: 14px; }
+  .file-list .fpages { font-size: 12px; color: var(--gray); white-space: nowrap; }
+  .file-list button {
+    border: 1px solid var(--border); background: #fff; border-radius: 6px; padding: 4px 9px; cursor: pointer; font-size: 13px;
+  }
+  .file-list button.del { color: #dc2626; }
+  [hidden] { display: none !important; }
+
   #status { text-align: center; margin-top: 16px; font-size: 14px; color: var(--gray); min-height: 20px; }
   #status.error { color: #dc2626; }
 </style>
 </head>
 <body>
 <div class="container">
-  <h1>PDF中央分割ツール</h1>
+  <h1>PDFツール</h1>
+  <nav class="tabs" role="tablist">
+    <button type="button" class="tab active" data-tab="split">中央分割</button>
+    <button type="button" class="tab" data-tab="rotate">回転</button>
+    <button type="button" class="tab" data-tab="merge">結合</button>
+  </nav>
+
+  <section id="tab-split" class="tab-panel">
   <p class="subtitle">見開きスキャンPDFを中央で分割して、1ページずつのPDFに変換します</p>
 
   <div id="dropzone">
@@ -186,6 +255,71 @@
     </div>
     <p id="status"></p>
   </div>
+  </section>
+
+  <!-- ===== 回転 ===== -->
+  <section id="tab-rotate" class="tab-panel" hidden>
+    <p class="subtitle">横向き・逆さまのPDFを正しい向きに直します（画質は変わりません）</p>
+    <div class="dropzone" id="rotDrop">
+      <button class="upload-btn" type="button">PDFファイルを選択</button>
+      <p>またはここにファイルをドラッグ＆ドロップ</p>
+      <input type="file" id="rotInput" accept="application/pdf,.pdf" hidden>
+    </div>
+    <p class="privacy-note">ファイルはブラウザ内だけで処理され、どこにもアップロードされません。</p>
+
+    <div id="rotEditor" hidden>
+      <p class="filename" id="rotName"></p>
+      <div class="options">
+        <label>
+          対象ページ:
+          <input type="text" id="rotPages" placeholder="空欄で全ページ（例: 1,4-6）">
+        </label>
+        <div class="btn-row">
+          <button type="button" class="sub-btn" data-rot="270">↺ 左に90°</button>
+          <button type="button" class="sub-btn" data-rot="90">↻ 右に90°</button>
+          <button type="button" class="sub-btn" data-rot="180">180°</button>
+          <button type="button" class="sub-btn ghost" id="rotClear">元に戻す</button>
+        </div>
+        <p class="small">各ページのサムネイルをクリックすると、そのページだけ右に90°回転します。</p>
+      </div>
+      <div id="rotGrid" class="thumb-grid"></div>
+      <div class="actions">
+        <button id="rotBtn" class="main-btn" type="button">回転して保存</button>
+        <button id="rotReset" class="reset-btn" type="button">別のファイルを選ぶ</button>
+      </div>
+    </div>
+    <p id="rotStatus" class="status"></p>
+  </section>
+
+  <!-- ===== 結合 ===== -->
+  <section id="tab-merge" class="tab-panel" hidden>
+    <p class="subtitle">複数のPDFを、並べた順番で1つのPDFにつなげます（例: 1〜10ページ＋11〜20ページ）</p>
+    <div class="dropzone" id="mrgDrop">
+      <button class="upload-btn" type="button">PDFファイルを追加</button>
+      <p>複数まとめて選択・ドラッグ＆ドロップできます</p>
+      <input type="file" id="mrgInput" accept="application/pdf,.pdf" multiple hidden>
+    </div>
+    <p class="privacy-note">ファイルはブラウザ内だけで処理され、どこにもアップロードされません。</p>
+
+    <div id="mrgEditor" hidden>
+      <p class="small center" style="margin-bottom:10px">上から順につながります。ドラッグか ↑↓ ボタンで並べ替えてください。</p>
+      <ol id="mrgList" class="file-list"></ol>
+      <div class="actions" style="margin-bottom:20px">
+        <button type="button" class="sub-btn" id="mrgSort">ファイル名順に並べる</button>
+      </div>
+      <div class="options">
+        <label>
+          保存するファイル名:
+          <input type="text" id="mrgOutName" placeholder="merged.pdf">
+        </label>
+      </div>
+      <div class="actions">
+        <button id="mrgBtn" class="main-btn" type="button">結合して保存</button>
+        <button id="mrgReset" class="reset-btn" type="button">すべてクリア</button>
+      </div>
+    </div>
+    <p id="mrgStatus" class="status"></p>
+  </section>
 </div>
 
 <script>
@@ -286,9 +420,39 @@ async function buildSplitPdf(bytes, { fraction, direction, exclude, rtl }) {
   }
   return out.save();
 }
+// ---------- 回転処理（pdf-lib） ----------
+// rotations: ページ番号(1始まり) -> 追加する角度(90/180/270)。
+// 画像を描き直さず /Rotate だけを変えるので画質・容量は変わらない
+async function buildRotatedPdf(bytes, rotations) {
+  const { PDFDocument, degrees } = PDFLib;
+  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  doc.getPages().forEach((page, i) => {
+    const add = rotations[i + 1] || 0;
+    if (add % 360 === 0) return;
+    const cur = page.getRotation().angle;
+    page.setRotation(degrees((((cur + add) % 360) + 360) % 360));
+  });
+  return doc.save();
+}
+
+// ---------- 結合処理（pdf-lib） ----------
+// bytesList の順番どおりに全ページをつなげる
+async function buildMergedPdf(bytesList) {
+  const { PDFDocument } = PDFLib;
+  const out = await PDFDocument.create();
+  for (const bytes of bytesList) {
+    const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const pages = await out.copyPages(src, src.getPageIndices());
+    pages.forEach((p) => out.addPage(p));
+  }
+  return out.save();
+}
+
 // テスト用に公開
 window.buildSplitPdf = buildSplitPdf;
 window.parseExclude = parseExclude;
+window.buildRotatedPdf = buildRotatedPdf;
+window.buildMergedPdf = buildMergedPdf;
 
 // ---------- UI ----------
 const dropzone = document.getElementById("dropzone");
@@ -303,6 +467,7 @@ function setStatus(msg, isError = false) {
   statusEl.textContent = msg;
   statusEl.className = isError ? "error" : "";
 }
+window.setStatus = setStatus;
 
 async function loadFile(file) {
   if (!file || !/\.pdf$/i.test(file.name)) {
@@ -480,7 +645,7 @@ if (inArtifact) {
   window.claude.use("downloads").then((d) => { downloadsApi = d; }).catch(() => {});
 }
 
-async function saveFile(filename, blob) {
+async function saveFile(filename, blob, setStatus = window.setStatus) {
   if (inArtifact) {
     if (!downloadsApi) {
       setStatus("この表示環境では保存できません。ブラウザで開き直してください。", true);
@@ -526,6 +691,271 @@ document.getElementById("splitBtn").addEventListener("click", async () => {
   } finally {
     btn.disabled = false;
   }
+});
+
+// =====================================================================
+// タブ切り替え
+// =====================================================================
+document.querySelectorAll(".tab").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".tab-panel").forEach((sec) => {
+      sec.hidden = sec.id !== "tab-" + btn.dataset.tab;
+    });
+    history.replaceState(null, "", "#" + btn.dataset.tab);
+  });
+});
+{
+  const initial = location.hash.slice(1);
+  const t = document.querySelector(`.tab[data-tab="${initial}"]`);
+  if (t) t.click();
+}
+
+function makeStatus(el) {
+  return (msg, isError = false) => {
+    el.textContent = msg;
+    el.className = "status" + (isError ? " error" : "");
+  };
+}
+
+function wireDropzone(zone, input, onFiles) {
+  zone.addEventListener("click", (e) => { if (e.target !== input) input.click(); });
+  input.addEventListener("change", () => { onFiles([...input.files]); input.value = ""; });
+  zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("dragover"); });
+  zone.addEventListener("dragleave", () => zone.classList.remove("dragover"));
+  zone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    zone.classList.remove("dragover");
+    onFiles([...e.dataTransfer.files]);
+  });
+}
+
+const isPdf = (f) => f && (/\.pdf$/i.test(f.name) || f.type === "application/pdf");
+
+// =====================================================================
+// 回転
+// =====================================================================
+const rot = { bytes: null, name: "", doc: null, extra: {}, gen: 0 };
+const rotStatus = makeStatus(document.getElementById("rotStatus"));
+const rotGrid = document.getElementById("rotGrid");
+const MAX_THUMBS = 300;
+
+wireDropzone(document.getElementById("rotDrop"), document.getElementById("rotInput"), async (files) => {
+  const file = files.find(isPdf);
+  if (!file) { rotStatus("PDFファイルを選択してください。", true); return; }
+  try {
+    rotStatus("読み込み中…");
+    rot.bytes = new Uint8Array(await file.arrayBuffer());
+    rot.name = file.name;
+    rot.doc = await pdfjsLib.getDocument({ data: rot.bytes.slice() }).promise;
+    rot.extra = {};
+    document.getElementById("rotName").textContent = `選択中: ${rot.name}（全 ${rot.doc.numPages} ページ）`;
+    document.getElementById("rotDrop").hidden = true;
+    document.getElementById("rotEditor").hidden = false;
+    await renderRotThumbs();
+  } catch (e) {
+    console.error(e);
+    rotStatus("PDFの読み込みに失敗しました: " + e.message, true);
+  }
+});
+
+function applyThumbRotation(i) {
+  const card = rotGrid.children[i - 1];
+  if (!card) return;
+  const deg = rot.extra[i] || 0;
+  card.querySelector("canvas").style.transform = `rotate(${deg}deg)`;
+  card.classList.toggle("changed", deg % 360 !== 0);
+  card.querySelector("span").textContent = `${i}` + (deg % 360 ? `（${deg}°）` : "");
+}
+
+async function renderRotThumbs() {
+  const gen = ++rot.gen;
+  rotGrid.innerHTML = "";
+  const n = rot.doc.numPages;
+  const shown = Math.min(n, MAX_THUMBS);
+  for (let i = 1; i <= shown; i++) {
+    const card = document.createElement("div");
+    card.className = "thumb";
+    card.innerHTML = `<div class="frame"><canvas></canvas></div><span>${i}</span>`;
+    card.addEventListener("click", () => {
+      rot.extra[i] = ((rot.extra[i] || 0) + 90) % 360;
+      applyThumbRotation(i);
+    });
+    rotGrid.appendChild(card);
+  }
+  for (let i = 1; i <= shown; i++) {
+    if (gen !== rot.gen) return; // 別ファイルに切り替わった
+    rotStatus(`サムネイル作成中… ${i} / ${shown}`);
+    const page = await rot.doc.getPage(i);
+    const v1 = page.getViewport({ scale: 1 });
+    const scale = 224 / Math.max(v1.width, v1.height);
+    const vp = page.getViewport({ scale });
+    const c = rotGrid.children[i - 1].querySelector("canvas");
+    c.width = Math.round(vp.width);
+    c.height = Math.round(vp.height);
+    await page.render({ canvasContext: c.getContext("2d"), viewport: vp, intent: "print" }).promise;
+  }
+  rotStatus(n > shown ? `サムネイルは先頭 ${shown} ページのみ表示しています（回転は全ページに適用できます）` : "");
+}
+
+document.querySelectorAll("[data-rot]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (!rot.doc) return;
+    const add = parseInt(btn.dataset.rot, 10);
+    let targets;
+    try {
+      const str = document.getElementById("rotPages").value;
+      targets = str.trim()
+        ? [...parseExclude(str, rot.doc.numPages)]
+        : Array.from({ length: rot.doc.numPages }, (_, k) => k + 1);
+    } catch (e) {
+      rotStatus(e.message.replace("除外ページ", "対象ページ"), true);
+      return;
+    }
+    if (!targets.length) { rotStatus("対象ページが範囲外です。", true); return; }
+    targets.forEach((i) => {
+      rot.extra[i] = ((rot.extra[i] || 0) + add) % 360;
+      applyThumbRotation(i);
+    });
+    rotStatus(`${targets.length} ページを回転しました。「回転して保存」で確定します。`);
+  });
+});
+
+document.getElementById("rotClear").addEventListener("click", () => {
+  if (!rot.doc) return;
+  rot.extra = {};
+  for (let i = 1; i <= rotGrid.children.length; i++) applyThumbRotation(i);
+  rotStatus("回転をすべて取り消しました。");
+});
+
+document.getElementById("rotBtn").addEventListener("click", async () => {
+  const btn = document.getElementById("rotBtn");
+  if (!Object.values(rot.extra).some((d) => d % 360)) {
+    rotStatus("まだ回転していません。ボタンかサムネイルで向きを変えてください。", true);
+    return;
+  }
+  btn.disabled = true;
+  rotStatus("処理中…");
+  try {
+    const result = await buildRotatedPdf(rot.bytes, rot.extra);
+    const filename = rot.name.replace(/\.pdf$/i, "") + "_rotated.pdf";
+    await saveFile(filename, new Blob([result], { type: "application/pdf" }), rotStatus);
+  } catch (e) {
+    console.error(e);
+    rotStatus("エラー: " + e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById("rotReset").addEventListener("click", () => {
+  rot.gen++;
+  Object.assign(rot, { bytes: null, name: "", doc: null, extra: {} });
+  rotGrid.innerHTML = "";
+  document.getElementById("rotPages").value = "";
+  document.getElementById("rotEditor").hidden = true;
+  document.getElementById("rotDrop").hidden = false;
+  rotStatus("");
+});
+
+// =====================================================================
+// 結合
+// =====================================================================
+let mrgItems = []; // { id, name, bytes, pages }
+let mrgSeq = 0;
+const mrgStatus = makeStatus(document.getElementById("mrgStatus"));
+const mrgList = document.getElementById("mrgList");
+const nameCollator = new Intl.Collator("ja", { numeric: true, sensitivity: "base" });
+
+wireDropzone(document.getElementById("mrgDrop"), document.getElementById("mrgInput"), async (files) => {
+  const pdfs = files.filter(isPdf);
+  if (!pdfs.length) { mrgStatus("PDFファイルを選択してください。", true); return; }
+  const errors = [];
+  for (const f of pdfs) {
+    try {
+      mrgStatus(`読み込み中… ${f.name}`);
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const doc = await PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true });
+      mrgItems.push({ id: ++mrgSeq, name: f.name, bytes, pages: doc.getPageCount() });
+    } catch (e) {
+      console.error(e);
+      errors.push(f.name);
+    }
+  }
+  renderMrgList();
+  mrgStatus(errors.length ? `読み込めなかったファイル: ${errors.join("、")}` : "", errors.length > 0);
+});
+
+function moveMrg(from, to) {
+  if (to < 0 || to >= mrgItems.length || from === to) return;
+  const [it] = mrgItems.splice(from, 1);
+  mrgItems.splice(to, 0, it);
+  renderMrgList();
+}
+
+function renderMrgList() {
+  const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  mrgList.innerHTML = "";
+  mrgItems.forEach((it, idx) => {
+    const li = document.createElement("li");
+    li.draggable = true;
+    li.innerHTML = `<span class="fname">${esc(it.name)}</span><span class="fpages">${it.pages} ページ</span>
+      <button type="button" data-act="up" title="上へ">↑</button>
+      <button type="button" data-act="down" title="下へ">↓</button>
+      <button type="button" data-act="del" class="del" title="外す">✕</button>`;
+    li.querySelector('[data-act="up"]').onclick = () => moveMrg(idx, idx - 1);
+    li.querySelector('[data-act="down"]').onclick = () => moveMrg(idx, idx + 1);
+    li.querySelector('[data-act="del"]').onclick = () => { mrgItems.splice(idx, 1); renderMrgList(); };
+    li.addEventListener("dragstart", (e) => { li.classList.add("dragging"); e.dataTransfer.setData("text/plain", String(idx)); });
+    li.addEventListener("dragend", () => li.classList.remove("dragging"));
+    li.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); li.classList.add("over"); });
+    li.addEventListener("dragleave", () => li.classList.remove("over"));
+    li.addEventListener("drop", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      li.classList.remove("over");
+      const from = parseInt(e.dataTransfer.getData("text/plain"), 10);
+      if (!Number.isNaN(from)) moveMrg(from, idx);
+    });
+    mrgList.appendChild(li);
+  });
+  const has = mrgItems.length > 0;
+  document.getElementById("mrgEditor").hidden = !has;
+  const total = mrgItems.reduce((a, it) => a + it.pages, 0);
+  const out = document.getElementById("mrgOutName");
+  out.placeholder = has ? mrgItems[0].name.replace(/\.pdf$/i, "") + "_merged.pdf" : "merged.pdf";
+  document.querySelector("#mrgDrop .upload-btn").textContent = has ? "さらにPDFを追加" : "PDFファイルを追加";
+  if (has) document.getElementById("mrgBtn").textContent = `結合して保存（${mrgItems.length} ファイル・計 ${total} ページ）`;
+}
+
+document.getElementById("mrgSort").addEventListener("click", () => {
+  mrgItems.sort((a, b) => nameCollator.compare(a.name, b.name));
+  renderMrgList();
+});
+
+document.getElementById("mrgBtn").addEventListener("click", async () => {
+  if (mrgItems.length < 2) { mrgStatus("2つ以上のPDFを追加してください。", true); return; }
+  const btn = document.getElementById("mrgBtn");
+  btn.disabled = true;
+  mrgStatus("処理中…");
+  try {
+    const result = await buildMergedPdf(mrgItems.map((it) => it.bytes));
+    const out = document.getElementById("mrgOutName");
+    let filename = (out.value.trim() || out.placeholder).replace(/[\\/:*?"<>|]/g, "_");
+    if (!/\.pdf$/i.test(filename)) filename += ".pdf";
+    await saveFile(filename, new Blob([result], { type: "application/pdf" }), mrgStatus);
+  } catch (e) {
+    console.error(e);
+    mrgStatus("エラー: " + e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById("mrgReset").addEventListener("click", () => {
+  mrgItems = [];
+  document.getElementById("mrgOutName").value = "";
+  renderMrgList();
+  mrgStatus("");
 });
 </script>
 </body>
